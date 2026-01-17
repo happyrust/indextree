@@ -15,3 +15,4 @@ Session.vim
 tags
 # backup files from cargo fmt
 *.bk
+.ace-tool/
