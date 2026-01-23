@@ -6,8 +6,15 @@ edition = "2021"
 [lib]
 crate-type = ["cdylib"]
 
+[[bin]]
+name = "gen_data"
+path = "src/gen_data.rs"
+
 [dependencies]
 wasm-bindgen = "0.2"
-indextree = { path = "../../../indextree", default-features = false }
+indextree = { path = "../../../indextree", default-features = false, features = [
+    "rkyv",
+] }
+rkyv = { version = "0.8", features = ["alloc"] }
 
 [workspace]

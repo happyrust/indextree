@@ -1,15 +1,15 @@
 use indextree::{Arena, NodeId};
+use rkyv::rancor;
 use wasm_bindgen::prelude::*;
+use core::num::NonZeroUsize;
 
 /// WASM 批量性能测试接口
-/// 所有测试逻辑在 Rust 内部完成，避免 FFI 开销干扰测试结果
 #[wasm_bindgen]
 pub struct WasmBenchmark;
 
 #[wasm_bindgen]
 impl WasmBenchmark {
     /// 批量创建节点测试
-    /// 在 Rust 内部创建 node_count 个节点，返回耗时（纳秒）
     #[wasm_bindgen]
     pub fn bench_node_creation(node_count: usize) -> usize {
         let mut arena: Arena<u32> = Arena::new();
@@ -20,7 +20,6 @@ impl WasmBenchmark {
     }
 
     /// 批量构建树测试
-    /// 构建深度为 depth，每节点 children_per_node 个子节点的树
     #[wasm_bindgen]
     pub fn bench_build_tree(depth: usize, children_per_node: usize) -> usize {
         let mut arena: Arena<u32> = Arena::new();
@@ -49,16 +48,12 @@ impl WasmBenchmark {
     }
 
     /// 祖先查询测试
-    /// 构建树后，查询最深叶子节点的祖先
     #[wasm_bindgen]
     pub fn bench_ancestors_query(depth: usize, children_per_node: usize, iterations: usize) -> usize {
         let mut arena: Arena<u32> = Arena::new();
         let root = arena.new_node(0);
-        
-        // 构建树并获取最深的叶子节点
         let leaf = Self::build_tree_and_get_leaf(&mut arena, root, depth, children_per_node);
         
-        // 多次查询祖先
         let mut total = 0;
         for _ in 0..iterations {
             total += leaf.ancestors(&arena).count();
@@ -85,14 +80,12 @@ impl WasmBenchmark {
     }
 
     /// 后代遍历测试
-    /// 构建树后，多次遍历所有后代
     #[wasm_bindgen]
     pub fn bench_descendants_traversal(depth: usize, children_per_node: usize, iterations: usize) -> usize {
         let mut arena: Arena<u32> = Arena::new();
         let root = arena.new_node(0);
         Self::build_tree_recursive(&mut arena, root, depth, children_per_node, 1);
         
-        // 多次遍历后代
         let mut total = 0;
         for _ in 0..iterations {
             total += root.descendants(&arena).count();
@@ -100,18 +93,96 @@ impl WasmBenchmark {
         total
     }
 
-    /// 深度优先遍历测试（使用 traverse 迭代器）
+    /// 深度优先遍历测试
     #[wasm_bindgen]
     pub fn bench_dfs_traversal(depth: usize, children_per_node: usize, iterations: usize) -> usize {
         let mut arena: Arena<u32> = Arena::new();
         let root = arena.new_node(0);
         Self::build_tree_recursive(&mut arena, root, depth, children_per_node, 1);
         
-        // 多次深度优先遍历
         let mut total = 0;
         for _ in 0..iterations {
             total += root.traverse(&arena).count();
         }
         total
+    }
+
+    // ============ rkyv 零拷贝测试 ============
+
+    /// 从 rkyv 数据加载并计算节点数
+    #[wasm_bindgen]
+    pub fn load_rkyv_node_count(data: &[u8]) -> usize {
+        match Self::deserialize_arena(data) {
+            Some(arena) => arena.count(),
+            None => 0,
+        }
+    }
+
+    /// 从 rkyv 数据加载后遍历所有后代
+    #[wasm_bindgen]
+    pub fn bench_rkyv_descendants(data: &[u8], iterations: usize) -> usize {
+        let arena = match Self::deserialize_arena(data) {
+            Some(a) => a,
+            None => return 0,
+        };
+        
+        let root = match Self::find_root(&arena) {
+            Some(r) => r,
+            None => return 0,
+        };
+        
+        let mut total = 0;
+        for _ in 0..iterations {
+            total += root.descendants(&arena).count();
+        }
+        total
+    }
+
+    /// 从 rkyv 数据加载后进行 DFS 遍历
+    #[wasm_bindgen]
+    pub fn bench_rkyv_dfs(data: &[u8], iterations: usize) -> usize {
+        let arena = match Self::deserialize_arena(data) {
+            Some(a) => a,
+            None => return 0,
+        };
+        
+        let root = match Self::find_root(&arena) {
+            Some(r) => r,
+            None => return 0,
+        };
+        
+        let mut total = 0;
+        for _ in 0..iterations {
+            total += root.traverse(&arena).count();
+        }
+        total
+    }
+
+    /// 仅测试反序列化性能
+    #[wasm_bindgen]
+    pub fn bench_rkyv_deserialize(data: &[u8]) -> usize {
+        match Self::deserialize_arena(data) {
+            Some(arena) => arena.count(),
+            None => 0,
+        }
+    }
+
+    // ============ 辅助函数 ============
+
+    fn deserialize_arena(data: &[u8]) -> Option<Arena<u32>> {
+        let archived = rkyv::access::<rkyv::Archived<Arena<u32>>, rancor::Error>(data).ok()?;
+        rkyv::deserialize::<Arena<u32>, rancor::Error>(archived).ok()
+    }
+
+    fn find_root(arena: &Arena<u32>) -> Option<NodeId> {
+        // 遍历所有节点索引，找到第一个没有父节点的节点
+        for index in 0..arena.count() {
+            if let Some(node_id) = arena.get_node_id_at(NonZeroUsize::new(index + 1)?) {
+                if arena[node_id].parent().is_none() {
+                    return Some(node_id);
+                }
+            }
+        }
+        None
     }
 }
