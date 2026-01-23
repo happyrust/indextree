@@ -23,3 +23,6 @@ tags
 
 # Generated data files
 benchmark/data/
+
+# Node.js dependencies
+benchmark/node_modules/
