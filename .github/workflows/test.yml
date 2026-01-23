@@ -103,7 +103,7 @@ jobs:
           key: rust-doc-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: rust-doc-
       - run: make build-doc
-      - uses: actions/upload-artifact@6f51ac03b9356f520e9adb1b1b7802705f340c2b # v4.5.0
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: docs
           path: target/doc
